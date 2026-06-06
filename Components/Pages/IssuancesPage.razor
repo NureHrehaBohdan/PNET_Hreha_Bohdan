@@ -1,0 +1,214 @@
+﻿@page "/issuances"
+@rendermode RenderMode.InteractiveServer
+
+@using BookLibrary.Model.Issuances.Service
+@using BookLibrary.Model.Books.Service
+@using BookLibrary.Model.Readers
+@using BookLibrary.Model.Books
+@using Library.Model.Books
+@using Library.Model.Issuances
+@using Library.Model.Readers
+@using BookLibrary.Model.Readers.Service
+@using System.Net.Http
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+@using Microsoft.JSInterop
+@using BookLibrary
+@using BookLibrary.Components
+
+@inject IBookIssuanceService issuanceService
+@inject IBookService bookService
+@inject IReaderService readerService
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>🔄 Book Issuances (Loans)</h2>
+        <span class="badge bg-success">Blazor Live Mode Enabled</span>
+    </div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+            <strong>⚠️ Error:</strong> @errorMessage
+            <button type="button" class="btn-close" @onclick="() => errorMessage = null"></button>
+        </div>
+    }
+
+    <div class="card card-body bg-light mb-4 shadow-sm">
+        <h5 class="card-title mb-3">Issue a Book</h5>
+        <div class="row g-3">
+            <div class="col-md-5">
+                <label class="form-label small fw-bold">Select Reader</label>
+                <select @bind="selectedReaderId" class="form-select">
+                    <option value="0">-- Choose a Reader --</option>
+                    @if (readers != null)
+                    {
+                        @foreach (var r in readers)
+                        {
+                            <option value="@r.ReaderID">@r.FirstName @r.LastName (@r.Email)</option>
+                        }
+                    }
+                </select>
+            </div>
+
+            <div class="col-md-5">
+                <label class="form-label small fw-bold">Select Book</label>
+                <select @bind="selectedBookId" class="form-select">
+                    <option value="0">-- Choose a Book --</option>
+                    @if (books != null)
+                    {
+                        @foreach (var b in books)
+                        {
+                            <option value="@b.BookID">@b.Title - @b.AuthorName</option>
+                        }
+                    }
+                </select>
+            </div>
+
+            <div class="col-md-2 d-flex align-items-end">
+                <button type="button" class="btn btn-success w-100" @onclick="HandleIssue">
+                    🚀 Issue Book
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <h4 class="mb-3 text-secondary">Currently Borrowed Books</h4>
+    @if (issuances == null)
+    {
+        <div class="text-center my-4">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="mt-2">Loading issuance registry...</p>
+        </div>
+    }
+    else if (!issuances.Any(i => i.ReturnDate == null))
+    {
+        <div class="alert alert-info text-center">
+            No books are currently checked out.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive shadow-sm rounded">
+            <table class="table table-hover table-striped align-middle mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th>Reader</th>
+                        <th>Book Title</th>
+                        <th>Issue Date</th>
+                        <th class="text-center">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in issuances.Where(i => i.ReturnDate == null))
+                    {
+                        <tr>
+                            <td><strong>@item.Reader?.FirstName @item.Reader?.LastName</strong></td>
+                            <td>📘 @item.Copy?.Book?.Title</td>
+                            <td>@item.IssuanceDate.ToShortDateString()</td>
+                            <td class="text-center">
+                                <button type="button" class="btn btn-sm btn-outline-success px-3"
+                                        @onclick="() => HandleReturn(item.IssuanceID)">
+                                    ✅ Return Book
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Issuance>? issuances;
+    private List<Book>? books;
+    private List<Reader>? readers;
+
+    private int selectedReaderId = 0;
+    private int selectedBookId = 0;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAll();
+    }
+
+    private async Task RefreshAll()
+    {
+        try
+        {
+            issuances = await issuanceService.GetAllAsync();
+            books = await bookService.GetAllAsync();
+            readers = await readerService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Data load error: {ex.Message}";
+        }
+    }
+
+    private async Task HandleIssue()
+    {
+        if (selectedReaderId == 0 || selectedBookId == 0)
+        {
+            errorMessage = "Please select both a reader and a book.";
+            return;
+        }
+
+        try
+        {
+            errorMessage = null;
+
+            var targetBook = books?.FirstOrDefault(b => b.BookID == selectedBookId);
+
+            var copyToIssue = targetBook?.BookCopies?
+                .FirstOrDefault(c => c.StatusID == 1);
+
+            if (copyToIssue == null && targetBook?.BookCopies != null)
+            {
+                var currentlyBorrowedCopyIds = issuances?
+                    .Where(i => i.ReturnDate == null)
+                    .Select(i => i.CopyID)
+                    .ToList() ?? new List<int>();
+
+                copyToIssue = targetBook.BookCopies
+                    .FirstOrDefault(c => !currentlyBorrowedCopyIds.Contains(c.CopyID));
+            }
+
+            if (copyToIssue == null)
+            {
+                errorMessage = "All physical copies of this book are currently checked out (No copies available).";
+                return;
+            }
+
+            await issuanceService.IssueBookAsync(copyToIssue.CopyID, selectedReaderId);
+
+            selectedBookId = 0;
+            selectedReaderId = 0;
+
+            await RefreshAll();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to issue book: {ex.Message}";
+        }
+    }
+
+    private async Task HandleReturn(int issuanceId)
+    {
+        try
+        {
+            errorMessage = null;
+            await issuanceService.ReturnBookAsync(issuanceId);
+            await RefreshAll();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to return book: {ex.Message}";
+        }
+    }
+}

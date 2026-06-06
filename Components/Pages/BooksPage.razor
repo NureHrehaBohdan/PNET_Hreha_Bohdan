@@ -1,0 +1,330 @@
+﻿@page "/books"
+@rendermode RenderMode.InteractiveServer
+
+@using BookLibrary.Model.Books.Service
+@using BookLibrary.Model.Books
+@using BookLibrary.Model.BookCopies.Service
+@using BookLibrary.Model.BookCopies
+
+@using System.Net.Http
+@using System.Net.Http.Json
+@using Library.Model.BookCopies
+@using Library.Model.Books
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+@using Microsoft.JSInterop
+@using BookLibrary
+@using BookLibrary.Components
+
+@inject IBookService bookService
+@inject IBookCopyService copyService
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>📕 Book Catalog & Copies</h2>
+        <span class="badge bg-success">Blazor Live Mode Enabled</span>
+    </div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+            <strong>⚠️ Operation Error:</strong> @errorMessage
+            <button type="button" class="btn-close" @onclick="ClearError"></button>
+        </div>
+    }
+
+    <div class="card card-body bg-light mb-4 shadow-sm">
+        <h5 class="card-title mb-3">Add New Book to Catalog</h5>
+        <div class="row g-3">
+            <div class="col-md-4">
+                <input @bind="newBook.Title" class="form-control" placeholder="Book Title" />
+            </div>
+            <div class="col-md-3">
+                <input @bind="newBook.AuthorName" class="form-control" placeholder="Author Name" />
+            </div>
+            <div class="col-md-3">
+                <input @bind="newBook.PublisherName" class="form-control" placeholder="Publisher Name" />
+            </div>
+            <div class="col-md-2">
+                <button type="button" class="btn btn-success w-100" @onclick="AddBook">
+                    ➕ Add Book
+                </button>
+            </div>
+        </div>
+    </div>
+
+    @if (books == null)
+    {
+        <div class="text-center my-5">
+            <div class="spinner-border text-success" role="status"></div>
+            <p class="mt-2">Fetching library catalog...</p>
+        </div>
+    }
+    else if (!books.Any())
+    {
+        <div class="alert alert-info text-center">No books found in the library catalog.</div>
+    }
+    else
+    {
+        <div class="table-responsive shadow-sm rounded">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th style="width: 8%;">ID</th>
+                        <th style="width: 35%;">Title</th>
+                        <th style="width: 25%;">Author</th>
+                        <th style="width: 15%;">Publisher</th>
+                        <th style="width: 17%;" class="text-center">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var book in books)
+                    {
+                        var currentBook = book; // Локальная переменная для замыкания в лямбдах
+
+                        @if (editingBook != null && editingBook.BookID == currentBook.BookID)
+                        {
+                            <tr class="table-warning">
+                                <td><strong>@currentBook.BookID</strong></td>
+                                <td><input @bind="editingBook.Title" class="form-control form-control-sm" /></td>
+                                <td><input @bind="editingBook.AuthorName" class="form-control form-control-sm" /></td>
+                                <td><input @bind="editingBook.PublisherName" class="form-control form-control-sm" /></td>
+                                <td class="text-center">
+                                    <div class="btn-group btn-group-sm">
+                                        <button type="button" class="btn btn-success" @onclick="SaveUpdate">💾 Save</button>
+                                        <button type="button" class="btn btn-secondary" @onclick="CancelEdit">❌ Cancel</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                        else
+                        {
+                            <tr class="@(expandedBookId == currentBook.BookID ? "table-light border-primary" : "")">
+                                <td><strong>@currentBook.BookID</strong></td>
+                                <td class="fw-bold text-dark">@currentBook.Title</td>
+                                <td>@currentBook.AuthorName</td>
+                                <td>@currentBook.PublisherName</td>
+                                <td class="text-center">
+                                    <div class="btn-group btn-group-sm">
+                                        <button type="button" class="btn btn-sm @(expandedBookId == currentBook.BookID ? "btn-primary" : "btn-outline-primary")"
+                                                @onclick="() => ToggleCopies(currentBook.BookID)">
+                                            📋 Copies (@(currentBook.BookCopies?.Count ?? 0))
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartEdit(currentBook)">✏️</button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteBook(currentBook.BookID)">🗑️</button>
+                                    </div>
+                                </td>
+                            </tr>
+
+                            @if (expandedBookId == currentBook.BookID)
+                            {
+                                <tr>
+                                    <td colspan="5" class="bg-white p-3 border-start border-end border-primary border-3">
+                                        <div class="d-flex justify-content-between align-items-center mb-2">
+                                            <h6 class="text-primary mb-0 fw-bold">Physical Copies for: "@currentBook.Title"</h6>
+                                            <button type="button" class="btn btn-xs btn-success btn-sm px-3 shadow-sm"
+                                                    @onclick="() => AddCopy(currentBook.BookID)">
+                                                ➕ Add New Physical Copy
+                                            </button>
+                                        </div>
+
+                                        @if (currentBook.BookCopies == null || !currentBook.BookCopies.Any())
+                                        {
+                                            <div class="text-muted small py-2 bg-light text-center rounded border">
+                                                No physical copies available. Click "Add New Physical Copy" to register an instance on shelves.
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="row g-2">
+                                                @foreach (var copy in currentBook.BookCopies)
+                                                {
+                                                    <div class="col-md-4">
+                                                        <div class="p-2 border rounded d-flex justify-content-between align-items-center bg-light shadow-xs">
+                                                            <div>
+                                                                <span class="badge bg-secondary me-2">Barcode ID: #@copy.CopyID</span>
+                                                                <span class="badge @(copy.StatusID == 1 ? "bg-success" : "bg-warning")">
+                                                                    @(copy.Status?.Name ?? $"Status ID: {copy.StatusID}")
+                                                                </span>
+                                                            </div>
+                                                            <button type="button" class="btn btn-link text-danger p-0 border-0"
+                                                                    @onclick="() => DeleteCopy(copy.CopyID)">
+                                                                ❌ Remove
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Book>? books;
+    private Book newBook = new Book();
+    private Book? editingBook;
+    private string? errorMessage;
+
+    private int expandedBookId = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshList();
+    }
+
+    private async Task RefreshList()
+    {
+        try
+        {
+            books = await bookService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Database load error: {ex.Message}";
+        }
+    }
+
+    private void ToggleCopies(int bookId)
+    {
+        if (expandedBookId == bookId)
+        {
+            expandedBookId = 0; 
+        }
+        else
+        {
+            expandedBookId = bookId; 
+        }
+    }
+
+
+
+    private async Task AddCopy(int bookId)
+    {
+        try
+        {
+            errorMessage = null;
+            var newCopy = new BookCopy
+            {
+                BookID = bookId,
+                StatusID = 1 
+            };
+
+            await copyService.CreateAsync(newCopy);
+            await RefreshList(); 
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to create book copy: {ex.Message}";
+        }
+    }
+
+    private async Task DeleteCopy(int copyId)
+    {
+        try
+        {
+            errorMessage = null;
+            await copyService.DeleteAsync(copyId);
+            await RefreshList();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to delete copy (It might be currently linked to an active issuance): {ex.Message}";
+        }
+    }
+
+
+
+    private async Task AddBook()
+    {
+        if (string.IsNullOrWhiteSpace(newBook.Title))
+        {
+            errorMessage = "Book Title cannot be empty.";
+            return;
+        }
+
+        try
+        {
+            errorMessage = null;
+            if (string.IsNullOrWhiteSpace(newBook.AuthorName)) newBook.AuthorName = "Unknown";
+            if (string.IsNullOrWhiteSpace(newBook.PublisherName)) newBook.PublisherName = "Unknown";
+
+            await bookService.CreateAsync(newBook);
+            newBook = new Book();
+            await RefreshList();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to save book: {ex.Message}";
+        }
+    }
+
+    private void StartEdit(Book book)
+    {
+        errorMessage = null;
+        editingBook = new Book
+        {
+            BookID = book.BookID,
+            Title = book.Title,
+            AuthorName = book.AuthorName,
+            PublisherName = book.PublisherName,
+            BookCopies = book.BookCopies
+        };
+    }
+
+    private void CancelEdit()
+    {
+        editingBook = null;
+    }
+
+    private async Task SaveUpdate()
+    {
+        if (editingBook == null) return;
+
+        if (string.IsNullOrWhiteSpace(editingBook.Title))
+        {
+            errorMessage = "Book Title cannot be empty.";
+            return;
+        }
+
+        try
+        {
+            errorMessage = null;
+            await bookService.UpdateAsync(editingBook);
+            editingBook = null;
+            await RefreshList();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to update book record: {ex.Message}";
+        }
+    }
+
+    private async Task DeleteBook(int id)
+    {
+        try
+        {
+            errorMessage = null;
+            await bookService.DeleteAsync(id);
+            await RefreshList();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Unexpected delete error: {ex.Message}";
+        }
+    }
+
+    private void ClearError()
+    {
+        errorMessage = null;
+    }
+}

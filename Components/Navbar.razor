@@ -1,0 +1,43 @@
+﻿@using Microsoft.AspNetCore.Components.Routing
+
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4 shadow-sm">
+    <div class="container">
+        <a class="navbar-brand d-flex align-items-center" href="/">
+            📚 <span class="ms-2 fw-bold text-uppercase tracking-wider">BookLibrary</span>
+        </a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navbarNav">
+            <ul class="navbar-brand navbar-nav ms-auto mb-2 mb-lg-0 fs-6">
+                <li class="nav-item me-2">
+                    <NavLink class="nav-link px-3 rounded text-white-50" href="/readers">
+                        👥 Readers
+                    </NavLink>
+                </li>
+                <li class="nav-item">
+                    <NavLink class="nav-link px-3 rounded text-white-50" href="/books">
+                        📕 Books
+                    </NavLink>
+                </li>
+                <li class="nav-item">
+                    <NavLink class="nav-link px-3 rounded text-white-50" href="/issuances">🔄 Issuances</NavLink>
+                </li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<style>
+    /* Beautiful subtle hover effects for your links */
+    .nav-link:hover {
+        color: #ffffff !important;
+        background-color: rgba(255,255,255,0.1);
+    }
+
+    .nav-link.active {
+        color: #ffffff !important;
+        background-color: #198754 !important; 
+        font-weight: 500;
+    }
+</style>

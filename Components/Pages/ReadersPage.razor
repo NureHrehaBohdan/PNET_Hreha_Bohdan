@@ -1,0 +1,343 @@
+﻿@page "/readers"
+@page "/"
+@rendermode RenderMode.InteractiveServer
+
+@using Library.Model.Readers
+@using BookLibrary.Model.Readers.Service
+@using BookLibrary.Model.Issuances
+@using BookLibrary.Model.Issuances.Service
+@using System.Net.Http
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+@using Microsoft.JSInterop
+@using BookLibrary
+@using BookLibrary.Components
+
+@inject IReaderService readerService
+@inject IBookIssuanceService issuanceService
+@inject IJSRuntime JS
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>👥 Reader Management</h2>
+        <span class="badge bg-success">Blazor Live Mode Enabled</span>
+    </div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+            <strong>⚠️ Operation Error:</strong> @errorMessage
+            <button type="button" class="btn-close" @onclick="ClearError" aria-label="Close"></button>
+        </div>
+    }
+
+    <div class="card card-body bg-light mb-4 shadow-sm">
+        <h5 class="card-title mb-3">Register New Reader</h5>
+        <div class="row g-3">
+            <div class="col-md-3">
+                <input @bind="newReader.FirstName" class="form-control" placeholder="First Name" />
+            </div>
+            <div class="col-md-3">
+                <input @bind="newReader.LastName" class="form-control" placeholder="Last Name" />
+            </div>
+            <div class="col-md-4">
+                <input @bind="newReader.Email" type="email" class="form-control" placeholder="Email Address" />
+            </div>
+            <div class="col-md-2">
+                <button type="button" class="btn btn-success w-100" @onclick="AddReader">
+                    ➕ Add
+                </button>
+            </div>
+        </div>
+    </div>
+
+    @if (readers == null)
+    {
+        <div class="text-center my-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading data...</span>
+            </div>
+            <p class="mt-2">Fetching database records...</p>
+        </div>
+    }
+    else if (!readers.Any())
+    {
+        <div class="alert alert-info text-center" role="alert">
+            No registered readers found in the library database.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive shadow-sm rounded">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th style="width: 5%;"></th>
+                        <th style="width: 10%;">ID</th>
+                        <th style="width: 35%;">First Name</th>
+                        <th style="width: 30%;">Last Name</th>
+                        <th style="width: 20%;">Email</th>
+                        <th style="width: 15%;" class="text-center">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var reader in readers)
+                    {
+                        var currentReader = reader;
+                        var isExpanded = expandedReaderIds.Contains(currentReader.ReaderID);
+
+                        @if (editingReader != null && editingReader.ReaderID == currentReader.ReaderID)
+                        {
+                            <tr class="table-warning">
+                                <td></td>
+                                <td><strong>@currentReader.ReaderID</strong></td>
+                                <td><input @bind="editingReader.FirstName" class="form-control form-control-sm" /></td>
+                                <td><input @bind="editingReader.LastName" class="form-control form-control-sm" /></td>
+                                <td><input @bind="editingReader.Email" type="email" class="form-control form-control-sm" /></td>
+                                <td class="text-center">
+                                    <div class="btn-group btn-group-sm">
+                                        <button type="button" class="btn btn-success" @onclick="SaveUpdate">💾 Save</button>
+                                        <button type="button" class="btn btn-secondary" @onclick="CancelEdit">❌ Cancel</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                        else
+                        {
+                            <tr class="@(isExpanded ? "table-light border-primary" : "")">
+                                <td class="text-center">
+                                    <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none fs-5"
+                                            @onclick="() => ToggleExpand(currentReader.ReaderID)">
+                                        @(isExpanded ? "🔽" : "▶️")
+                                    </button>
+                                </td>
+                                <td><strong>@currentReader.ReaderID</strong></td>
+                                <td>@currentReader.FirstName</td>
+                                <td>@currentReader.LastName</td>
+                                <td>@currentReader.Email</td>
+                                <td class="text-center">
+                                    <div class="btn-group btn-group-sm">
+                                        <button type="button" class="btn btn-outline-primary" @onclick="() => StartEdit(currentReader)">✏️ Edit</button>
+                                        <button type="button" class="btn btn-outline-danger" @onclick="() => DeleteReader(currentReader.ReaderID)">🗑️ Delete</button>
+                                    </div>
+                                </td>
+                            </tr>
+
+                            @if (isExpanded)
+                            {
+                                <tr>
+                                    <td colspan="6" class="bg-white p-3 border-start border-end border-primary border-3">
+                                        <h6 class="text-primary mb-3 fw-bold">Issuance History for: @currentReader.FirstName @currentReader.LastName</h6>
+
+                                        @if (currentReader.Issuances == null || !currentReader.Issuances.Any())
+                                        {
+                                            <div class="text-muted small py-2 bg-light text-center rounded border">
+                                                This reader has no record of borrowing books.
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="table-responsive">
+                                                <table class="table table-sm table-bordered align-middle mb-0 bg-light">
+                                                    <thead class="table-secondary">
+                                                        <tr>
+                                                            <th>Book Title</th>
+                                                            <th>Copy ID</th>
+                                                            <th>Issued Date</th>
+                                                            <th>Returned Date</th>
+                                                            <th class="text-center" style="width: 15%;">Actions</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        @foreach (var issuance in currentReader.Issuances)
+                                                        {
+                                                            <tr>
+                                                                <td class="fw-bold">@issuance.Copy?.Book?.Title</td>
+                                                                <td><span class="badge bg-secondary">#@issuance.CopyID</span></td>
+                                                                <td>@issuance.IssuanceDate.ToLocalTime().ToShortDateString()</td>
+                                                                <td>
+                                                                    @if (issuance.ReturnDate.HasValue)
+                                                                    {
+                                                                        <span class="badge bg-success">@issuance.ReturnDate.Value.ToLocalTime().ToShortDateString()</span>
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        <span class="badge bg-warning text-dark">Active (On Hands)</span>
+                                                                    }
+                                                                </td>
+                                                                <td class="text-center">
+                                                                    @if (issuance.ReturnDate.HasValue)
+                                                                    {
+                                                                        <button type="button" class="btn btn-xs btn-outline-danger btn-sm"
+                                                                                @onclick="() => DeleteIssuance(issuance.IssuanceID)">
+                                                                            🗑️ Delete
+                                                                        </button>
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        <button type="button" class="btn btn-xs btn-sm btn-secondary" disabled>
+                                                                            🔒 Active
+                                                                        </button>
+                                                                    }
+                                                                </td>
+                                                            </tr>
+                                                        }
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Reader>? readers;
+    private Reader newReader = new Reader();
+    private Reader? editingReader;
+    private string? errorMessage;
+    private HashSet<int> expandedReaderIds = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshList();
+    }
+
+    private async Task RefreshList()
+    {
+        try
+        {
+            readers = await readerService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Database load error: {ex.Message}";
+        }
+    }
+
+    private void ToggleExpand(int readerId)
+    {
+        if (expandedReaderIds.Contains(readerId))
+        {
+            expandedReaderIds.Remove(readerId);
+        }
+        else
+        {
+            expandedReaderIds.Add(readerId);
+        }
+    }
+
+    private async Task AddReader()
+    {
+        if (string.IsNullOrWhiteSpace(newReader.FirstName) || string.IsNullOrWhiteSpace(newReader.LastName))
+        {
+            errorMessage = "First Name and Last Name cannot be empty.";
+            return;
+        }
+
+        try
+        {
+            errorMessage = null;
+            await readerService.CreateAsync(newReader);
+
+            newReader = new Reader();
+            await RefreshList();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to save to database: {ex.Message}";
+        }
+    }
+
+    private void StartEdit(Reader reader)
+    {
+        errorMessage = null;
+
+        editingReader = new Reader
+        {
+            ReaderID = reader.ReaderID,
+            FirstName = reader.FirstName,
+            LastName = reader.LastName,
+            Email = reader.Email,
+            Issuances = reader.Issuances
+        };
+    }
+
+    private void CancelEdit()
+    {
+        editingReader = null;
+    }
+
+    private async Task SaveUpdate()
+    {
+        if (editingReader == null) return;
+
+        if (string.IsNullOrWhiteSpace(editingReader.FirstName) || string.IsNullOrWhiteSpace(editingReader.LastName))
+        {
+            errorMessage = "Edited First Name and Last Name cannot be empty.";
+            return;
+        }
+
+        try
+        {
+            errorMessage = null;
+            await readerService.UpdateAsync(editingReader);
+
+            editingReader = null;
+            await RefreshList();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to update reader record: {ex.Message}";
+        }
+    }
+
+    private async Task DeleteReader(int id)
+    {
+        try
+        {
+            errorMessage = null;
+            await readerService.DeleteAsync(id);
+            await RefreshList();
+        }
+        catch (InvalidOperationException ex)
+        {
+            errorMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Unexpected delete error: {ex.Message}";
+        }
+    }
+
+    private async Task DeleteIssuance(int issuanceId)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", "Are you sure you want to permanently delete this returned issuance record?");
+        if (!confirmed) return;
+
+        try
+        {
+            errorMessage = null;
+            await issuanceService.DeleteAsync(issuanceId);
+            await RefreshList();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to delete record: {ex.Message}";
+        }
+    }
+
+    private void ClearError()
+    {
+        errorMessage = null;
+    }
+}
